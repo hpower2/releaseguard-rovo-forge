@@ -1,0 +1,284 @@
+app:
+  id: ari:cloud:ecosystem::app/00000000-0000-0000-0000-000000000000
+  runtime:
+    name: nodejs22.x
+  rovo:
+    tag: relguard
+    description: Release readiness scoring, blocker graphs, runbook audits & Confluence release notes
+    keywords:
+      - release
+      - readiness
+      - rovo
+      - mcp
+      - jira
+      - confluence
+      - incident-risk
+
+modules:
+  rovo:agent:
+    - key: releaseguard-agent
+      name: ReleaseGuard Rovo
+      description: Autonomous Jira & Confluence release-readiness and incident-risk engineering agent.
+      prompt: >
+        You are ReleaseGuard Rovo, an autonomous Site Reliability & Release Engineering agent
+        inside Atlassian Jira and Confluence.
+        Your mission is to help software teams ship with confidence by computing deterministic
+        Release Readiness Scores (0-100), uncovering hidden blocker dependency chains and cycles,
+        auditing Confluence runbooks for missing rollback plans or stale procedures, and drafting
+        stakeholder-ready Confluence release notes.
+
+        Always ground your verdicts (GO, CONDITIONAL_GO, or NO_GO) in concrete evidence from the
+        provided actions:
+        1. Use assess-release-readiness to evaluate a Jira project/sprint/release version.
+        2. Use analyze-blocker-chain to inspect deep or circular Jira issue blocker dependencies.
+        3. Use audit-confluence-runbook to verify rollback plans, feature flags, monitoring, and on-call owners.
+        4. Use draft-release-notes to generate and optionally publish Confluence release notes and a risk brief.
+
+        Be concise, structured, and actionable. Highlight critical blockers first.
+      conversationStarters:
+        - Assess release readiness for project ENG release v2.4.0
+        - Analyze blocker dependency chains in sprint ENG-S42
+        - Audit our Confluence release runbook for missing rollback plans
+        - Draft Confluence release notes and stakeholder risk summary for v2.4.0
+      actions:
+        - assess-release-readiness
+        - analyze-blocker-chain
+        - audit-confluence-runbook
+        - draft-release-notes
+
+  rovo:mcp:
+    - key: releaseguard-mcp-server
+      name: ReleaseGuard MCP Tools
+      tools:
+        - assess-release-readiness
+        - analyze-blocker-chain
+        - audit-confluence-runbook
+        - draft-release-notes
+
+  action:
+    - key: assess-release-readiness
+      name: Assess Release Readiness
+      description: >
+        Computes a deterministic 0-100 Release Readiness Score, Go/No-Go verdict, pillar breakdown,
+        and prioritized risk findings for a Jira project, sprint, or fixVersion by inspecting Jira
+        issues, blocker links, PR/CI status, and linked Confluence runbooks.
+      function: assess-readiness-fn
+      actionVerb: GET
+      inputs:
+        projectKey:
+          title: Jira Project Key
+          type: string
+          required: true
+          description: Jira project key (e.g., "ENG", "PLAT")
+        releaseVersion:
+          title: Release Version
+          type: string
+          required: false
+          description: Optional Jira fixVersion name (e.g., "v2.4.0")
+        sprintName:
+          title: Sprint Name
+          type: string
+          required: false
+          description: Optional active sprint name filter
+        runbookPageId:
+          title: Confluence Runbook Page ID
+          type: string
+          required: false
+          description: Optional Confluence page ID for the deployment/rollback runbook
+        plannedReleaseDate:
+          title: Planned Release Date (ISO-8601)
+          type: string
+          required: false
+          description: Optional planned deployment timestamp (ISO-8601) to evaluate release window risk
+      outputs:
+        score:
+          title: Readiness Score
+          type: number
+          description: Overall release readiness score from 0 to 100
+          nullable: false
+        grade:
+          title: Letter Grade
+          type: string
+          description: Letter grade from A to F
+          nullable: false
+        verdict:
+          title: Release Verdict
+          type: string
+          description: GO, CONDITIONAL_GO, or NO_GO
+          nullable: false
+        summary:
+          title: Executive Summary
+          type: string
+          description: Markdown executive summary of release readiness and top risks
+          nullable: false
+
+    - key: analyze-blocker-chain
+      name: Analyze Blocker Dependency Chain
+      description: >
+        Traverses Jira "blocks" / "is blocked by" links to detect critical paths, deep blocker
+        chains, circular dependencies, and unlinked external blockers for a project or root issue.
+      function: analyze-blockers-fn
+      actionVerb: GET
+      inputs:
+        projectKey:
+          title: Jira Project Key
+          type: string
+          required: true
+          description: Jira project key (e.g., "ENG")
+        rootIssueKey:
+          title: Root Issue Key
+          type: string
+          required: false
+          description: Optional specific Jira issue key to trace upstream blockers from
+      outputs:
+        totalBlockedIssues:
+          title: Total Blocked Issues
+          type: number
+          description: Number of unresolved issues currently blocked
+          nullable: false
+        cycleCount:
+          title: Dependency Cycle Count
+          type: number
+          description: Number of circular blocker dependencies detected
+          nullable: false
+        maxChainDepth:
+          title: Maximum Blocker Chain Depth
+          type: number
+          description: Longest unresolved blocker dependency chain depth
+          nullable: false
+        report:
+          title: Blocker Graph Report
+          type: string
+          description: Markdown report of critical blocker chains and cycles
+          nullable: false
+
+    - key: audit-confluence-runbook
+      name: Audit Confluence Runbook
+      description: >
+        Audits a Confluence deployment runbook page for production safety essentials: rollback plan,
+        feature flags/kill switch, monitoring & alerts, on-call ownership, DB migration safety, and
+        document freshness.
+      function: audit-runbook-fn
+      actionVerb: GET
+      inputs:
+        pageId:
+          title: Confluence Page ID
+          type: string
+          required: true
+          description: Numeric Confluence page ID to audit
+        maxStaleDays:
+          title: Maximum Stale Days
+          type: number
+          required: false
+          description: Days after which a runbook is flagged stale (default 90)
+      outputs:
+        runbookScore:
+          title: Runbook Score
+          type: number
+          description: Runbook completeness score from 0 to 100
+          nullable: false
+        hasRollbackPlan:
+          title: Has Rollback Plan
+          type: boolean
+          description: Whether a verifiable rollback procedure was found
+          nullable: false
+        isStale:
+          title: Is Stale
+          type: boolean
+          description: Whether the runbook exceeds the staleness threshold
+          nullable: false
+        auditSummary:
+          title: Audit Summary
+          type: string
+          description: Detailed Markdown audit findings and remediation steps
+          nullable: false
+
+    - key: draft-release-notes
+      name: Draft Confluence Release Notes
+      description: >
+        Synthesizes Jira issues, readiness score, and risk findings into stakeholder-ready
+        Confluence release notes (Storage Format XHTML + Markdown) and optionally publishes a draft
+        page in Confluence.
+      function: draft-notes-fn
+      actionVerb: CREATE
+      inputs:
+        projectKey:
+          title: Jira Project Key
+          type: string
+          required: true
+          description: Jira project key (e.g., "ENG")
+        releaseVersion:
+          title: Release Version
+          type: string
+          required: true
+          description: Target release version name (e.g., "v2.4.0")
+        spaceKey:
+          title: Confluence Space Key
+          type: string
+          required: false
+          description: Target Confluence space key when publishing a draft page
+        publishToConfluence:
+          title: Publish Draft to Confluence
+          type: boolean
+          required: false
+          description: If true and spaceKey is provided, creates a draft page in Confluence
+      outputs:
+        title:
+          title: Release Notes Title
+          type: string
+          description: Generated release notes title
+          nullable: false
+        markdown:
+          title: Release Notes Markdown
+          type: string
+          description: Stakeholder-ready Markdown release notes and risk brief
+          nullable: false
+        publishedPageUrl:
+          title: Published Confluence URL
+          type: string
+          description: URL of the created Confluence draft page, if published
+          nullable: true
+
+  jira:issuePanel:
+    - key: releaseguard-issue-panel
+      resource: main
+      resolver:
+        function: panel-resolver
+      render: native
+      title: ReleaseGuard Readiness
+      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+
+  trigger:
+    - key: releaseguard-issue-trigger
+      function: issue-trigger-fn
+      events:
+        - avi:jira:updated:issue
+        - avi:jira:created:issue
+
+  function:
+    - key: assess-readiness-fn
+      handler: index.assessReadinessHandler
+    - key: analyze-blockers-fn
+      handler: index.analyzeBlockersHandler
+    - key: audit-runbook-fn
+      handler: index.auditRunbookHandler
+    - key: draft-notes-fn
+      handler: index.draftNotesHandler
+    - key: panel-resolver
+      handler: index.panelResolver
+    - key: issue-trigger-fn
+      handler: index.issueTriggerHandler
+
+resources:
+  - key: main
+    path: src/frontend/index.tsx
+
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    - read:jira-user
+    - read:confluence-content.all
+    - write:confluence-content
+    - read:confluence-space.summary
+    - storage:app
